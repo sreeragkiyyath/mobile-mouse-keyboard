@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Remote</title>
+<style>
+  :root{
+    --bg:#0b0d10;
+    --panel:#14171b;
+    --panel-2:#1b1f24;
+    --line:#262b31;
+    --text:#e8eaed;
+    --dim:#8a9099;
+    --accent:#4fd1a5;
+    --accent-dim:#2a5c4b;
+    --danger:#e5645a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none;}
+  html,body{
+    margin:0; padding:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    overscroll-behavior:none; touch-action:none;
+  }
+  #app{
+    display:flex; flex-direction:column; height:100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* --- Top bar / connection --- */
+  .topbar{
+    display:flex; align-items:center; gap:10px;
+    padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel);
+  }
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--danger); flex-shrink:0; transition:background .2s;}
+  .dot.on{background:var(--accent);}
+  .status-text{font-size:13px; color:var(--dim); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #ipInput{
+    width:120px; background:var(--panel-2); border:1px solid var(--line); color:var(--text);
+    font-size:13px; padding:6px 8px; border-radius:6px; outline:none;
+  }
+  #ipInput:focus{border-color:var(--accent);}
+  .connect-btn{
+    background:var(--accent-dim); color:var(--accent); border:none; border-radius:6px;
+    font-size:13px; padding:6px 12px; font-weight:600;
+  }
+
+  /* --- Trackpad --- */
+  #trackpad{
+    flex:1; position:relative; background:
+      radial-gradient(circle at 50% 40%, #1a1e23 0%, #101317 100%);
+    touch-action:none; overflow:hidden;
+  }
+  #trackpad::after{
+    content:""; position:absolute; inset:0;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size:32px 32px; opacity:.35; pointer-events:none;
+  }
+  .hint{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    color:var(--dim); font-size:14px; text-align:center; pointer-events:none; line-height:1.6;
+  }
+  .hint b{color:var(--text); font-weight:600;}
+
+  /* --- Click bar (under trackpad) --- */
+  .clickbar{display:flex; height:64px; border-top:1px solid var(--line);}
+  .clickbtn{
+    flex:1; display:flex; align-items:center; justify-content:center;
+    background:var(--panel); color:var(--dim); font-size:14px; font-weight:600;
+    border-right:1px solid var(--line);
+  }
+  .clickbtn:last-child{border-right:none;}
+  .clickbtn.active{background:var(--panel-2); color:var(--accent);}
+
+  /* --- Bottom controls --- */
+  .controls{
+    display:grid; grid-template-columns:repeat(5,1fr); gap:8px;
+    padding:10px 12px; background:var(--panel); border-top:1px solid var(--line);
+  }
+  .ctrl-btn{
+    background:var(--panel-2); border:1px solid var(--line); color:var(--text);
+    border-radius:10px; padding:12px 4px; font-size:12px; font-weight:600;
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+  }
+  .ctrl-btn:active{background:var(--accent-dim); color:var(--accent); border-color:var(--accent-dim);}
+  .ctrl-btn svg{width:18px; height:18px;}
+
+  /* hidden input used to summon the phone keyboard and stream text */
+  #hiddenInput{
+    position:absolute; opacity:0; height:0; width:0; pointer-events:none;
+  }
+
+  .toast{
+    position:fixed; bottom:90px; left:50%; transform:translateX(-50%);
+    background:var(--panel-2); border:1px solid var(--line); color:var(--text);
+    padding:8px 16px; border-radius:20px; font-size:13px; opacity:0; transition:opacity .25s;
+    pointer-events:none; z-index:10;
+  }
+  .toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div class="topbar">
+    <div class="dot" id="statusDot"></div>
+    <div class="status-text" id="statusText">Not connected</div>
+    <input id="ipInput" type="text" inputmode="decimal" placeholder="192.168.1.x">
+    <button class="connect-btn" id="connectBtn">Connect</button>
+  </div>
+
+  <div id="trackpad">
+    <div class="hint" id="hint">
+      Swipe to move cursor<br>
+      <b>1 finger tap</b> = left click<br>
+      <b>2 finger tap</b> = right click<br>
+      <b>2 finger drag</b> = scroll
+    </div>
+  </div>
+
+  <div class="clickbar">
+    <div class="clickbtn" id="leftClick">LEFT CLICK</div>
+    <div class="clickbtn" id="rightClick">RIGHT CLICK</div>
+  </div>
+
+  <div class="controls">
+    <button class="ctrl-btn" id="kbBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h12"/></svg>
+      Keyboard
+    </button>
+    <button class="ctrl-btn" data-key="escape">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      Esc
+    </button>
+    <button class="ctrl-btn" data-key="backspace">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H8l-6 8 6 8h13a2 2 0 002-2V6a2 2 0 00-2-2z"/><path d="M13 10l4 4m0-4l-4 4"/></svg>
+      Del
+    </button>
+    <button class="ctrl-btn" data-key="enter">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 10l-5 5 5 5"/><path d="M20 4v7a4 4 0 01-4 4H4"/></svg>
+      Enter
+    </button>
+    <button class="ctrl-btn" id="moreBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+      More
+    </button>
+  </div>
+
+  <div class="controls" id="moreRow" style="display:none;">
+    <button class="ctrl-btn" data-key="up">↑</button>
+    <button class="ctrl-btn" data-key="left">←</button>
+    <button class="ctrl-btn" data-key="down">↓</button>
+    <button class="ctrl-btn" data-key="right">→</button>
+    <button class="ctrl-btn" data-key="tab">Tab</button>
+  </div>
+
+</div>
+
+<input id="hiddenInput" type="text" autocapitalize="off" autocorrect="off" spellcheck="false">
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const trackpad = $('trackpad');
+  const statusDot = $('statusDot');
+  const statusText = $('statusText');
+  const ipInput = $('ipInput');
+  const connectBtn = $('connectBtn');
+  const hiddenInput = $('hiddenInput');
+  const toastEl = $('toast');
+  const hint = $('hint');
+
+  let ws = null;
+  let connected = false;
+
+  // Remember last-used IP
+  ipInput.value = localStorage.getItem('remote_ip') || '';
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  }
+
+  function setStatus(on, text) {
+    connected = on;
+    statusDot.classList.toggle('on', on);
+    statusText.textContent = text;
+  }
+
+  function connect() {
+    const ip = ipInput.value.trim();
+    if (!ip) { showToast('Enter laptop IP first'); return; }
+    localStorage.setItem('remote_ip', ip);
+
+    if (ws) { try { ws.close(); } catch(e){} }
+
+    setStatus(false, 'Connecting…');
+    ws = new WebSocket(`ws://${ip}:8765`);
+
+    ws.onopen = () => {
+      setStatus(true, `Connected to ${ip}`);
+      hint.style.display = 'none';
+    };
+    ws.onclose = () => {
+      setStatus(false, 'Disconnected');
+    };
+    ws.onerror = () => {
+      setStatus(false, 'Connection failed');
+      showToast('Could not connect — check IP & that server.py is running');
+    };
+  }
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  connectBtn.addEventListener('click', connect);
+
+  // ---------- Trackpad: move / click / scroll ----------
+  let touchState = null; // {startX, startY, lastX, lastY, fingers, moved, mode}
+
+  trackpad.addEventListener('touchstart', e => {
+    const t = e.touches;
+    touchState = {
+      fingers: t.length,
+      lastX: t[0].clientX,
+      lastY: t[0].clientY,
+      startTime: Date.now(),
+      moved: false,
+      totalMove: 0
+    };
+  }, {passive:true});
+
+  trackpad.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (!touchState) return;
+    const t = e.touches;
+    const dx = t[0].clientX - touchState.lastX;
+    const dy = t[0].clientY - touchState.lastY;
+    touchState.totalMove += Math.abs(dx) + Math.abs(dy);
+    if (touchState.totalMove > 8) touchState.moved = true;
+
+    if (t.length >= 2) {
+      // two-finger drag = scroll
+      send({action:'scroll', dy: Math.round(dy * 1.2)});
+    } else {
+      const sensitivity = 1.6;
+      send({action:'move', dx: Math.round(dx*sensitivity), dy: Math.round(dy*sensitivity)});
+    }
+    touchState.lastX = t[0].clientX;
+    touchState.lastY = t[0].clientY;
+  }, {passive:false});
+
+  trackpad.addEventListener('touchend', e => {
+    if (!touchState) return;
+    const heldShort = Date.now() - touchState.startTime < 300;
+    if (!touchState.moved && heldShort) {
+      if (touchState.fingers === 2) {
+        send({action:'click', button:'right'});
+        showToast('Right click');
+      } else {
+        send({action:'click', button:'left'});
+      }
+    }
+    touchState = null;
+  }, {passive:true});
+
+  // ---------- Explicit click bar ----------
+  $('leftClick').addEventListener('click', () => send({action:'click', button:'left'}));
+  $('rightClick').addEventListener('click', () => send({action:'click', button:'right'}));
+
+  // ---------- Keyboard streaming ----------
+  $('kbBtn').addEventListener('click', () => {
+    hiddenInput.value = '';
+    hiddenInput.focus();
+  });
+
+  let lastValue = '';
+  hiddenInput.addEventListener('input', () => {
+    const val = hiddenInput.value;
+    if (val.length > lastValue.length) {
+      const added = val.slice(lastValue.length);
+      send({action:'type', text: added});
+    } else if (val.length < lastValue.length) {
+      const removed = lastValue.length - val.length;
+      for (let i=0;i<removed;i++) send({action:'key', name:'backspace'});
+    }
+    lastValue = val;
+    // Periodically clear to avoid unbounded growth
+    if (val.length > 200) { hiddenInput.value=''; lastValue=''; }
+  });
+
+  // ---------- Special keys ----------
+  document.querySelectorAll('[data-key]').forEach(btn => {
+    btn.addEventListener('click', () => send({action:'key', name: btn.dataset.key}));
+  });
+
+  $('moreBtn').addEventListener('click', () => {
+    const row = $('moreRow');
+    row.style.display = row.style.display === 'none' ? 'grid' : 'none';
+  });
+
+  // ---------- Keep-alive ping ----------
+  setInterval(() => { if (connected) send({action:'ping'}); }, 20000);
+
+  // Auto-connect if we have a saved IP
+  if (ipInput.value) connect();
+})();
+</script>
+</body>
+</html>

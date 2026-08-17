@@ -1,0 +1,19 @@
+cd ~
+rm -rf ydotool
+sudo apt update
+sudo apt install -y git cmake build-essential libboost-program-options-dev scdoc pkg-config libudev-dev libevdev-dev
+git clone https://github.com/ReimuNotMoe/ydotool.git
+cd ydotool
+mkdir build && cd build
+cmake .. 2>&1 | tee cmake_output.txt
+
+# 1. Start the daemon (once per boot / per restart)
+sudo ydotoold -p /tmp/.ydotool_socket &
+sudo chmod 666 /tmp/.ydotool_socket
+
+# 2. Sanity check (should move cursor, no sudo needed)
+YDOTOOL_SOCKET=/tmp/.ydotool_socket ydotool mousemove -x 50 -y 50
+
+# 3. Run the server (download the updated server.py above first)
+cd /path/to/downloaded/server.py
+python3 server.py
